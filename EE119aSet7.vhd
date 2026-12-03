@@ -57,16 +57,15 @@ use  ieee.numeric_std.all;
 entity  Div16  is
 
     port (
-        CLK          :  in   std_logic;
-        nReset       :  in   std_logic;
-        Keypad       :  in   std_logic_vector(3 downto 0);
-        KeypadRdy    :  in   std_logic;
-        Divisor      :  in   std_logic;
-        nCalculate   :  in   std_logic;        
-        HexDigit     :  out  std_logic_vector(3 downto 0);
-        DecoderEn    :  out  std_logic;
-        DecoderBits  :  out  std_logic_vector(3 downto 0)
-    );
+        clk          : in  std_logic;
+        nCalculate   : in  std_logic;
+        Divisor      : in  std_logic;
+        KeypadRdy    : in  std_logic;
+        Keypad       : in  std_logic_vector(3 downto 0);
+        HexDigit     : out std_logic_vector(3 downto 0);
+        DecoderEn    : out std_logic;
+        DecoderBits  : out std_logic_vector(3 downto 0)
+        );
 
 end  Div16;
 
@@ -233,11 +232,7 @@ begin
 
         -- count on the rising edge (clear on reset)
         if rising_edge(CLK) then
-            if (nReset = '0') then
-                MuxCntr <= (others => '0');
-            else
                 MuxCntr <= MuxCntr + 1;
-            end if;
         end if;
 
     end process;
@@ -262,13 +257,8 @@ begin
     begin
 
         if (rising_edge(CLK)) then
-
-            -- reset the decoder to 3 on reset
-            if (nReset = '0') then
-                CurDigit <= "0011";
-
             -- create the appropriate count sequence
-            elsif (DigitClkEn = '1') then
+            if (DigitClkEn = '1') then
                 CurDigit(0) <= not CurDigit(0);
                 CurDigit(1) <= CurDigit(1) xor not CurDigit(0);
                 if (std_match(CurDigit, "0-00")) then
