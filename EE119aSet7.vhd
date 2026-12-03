@@ -117,8 +117,9 @@ architecture  Div16Architecture  of  Div16  is
 
     -- new signals for division functionality
     signal Cin             : std_logic;                     -- carry/borrow in
-    signal BitCtr          : unsigned(4 downto 0);          -- 16 bit add/sub 
-    signal DivCycleCtr     : unsigned(4 downto 0) := (others => '0');
+    signal BitCtr          : unsigned(4 downto 0):= (others => '0');
+                                                            -- 16 bit add/sub 
+    signal DivCycleCtr     : unsigned(4 downto 0) := to_unsigned(16, 5);
                                                             -- operation cycles
     signal Remainder       : std_logic_vector(16 downto 0); -- div remainder
                                                             -- MSB is signed bit
@@ -180,7 +181,7 @@ begin
                     Cin <= Cout;
                     -- set Remainder signed bit
                     if BitCtr = 15 then
-                        Remainder(16) <= Remainder(16) xnor (currAdding) xor Cout;
+                        Remainder(16) <= (Remainder(16) xnor currAdding) xor Cout;
                     end if;
                     BitCtr <= BitCtr + 1;
             -- end of each individual divide cycle -----------------------------
