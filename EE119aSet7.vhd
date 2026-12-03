@@ -138,7 +138,7 @@ begin
     begin
         if rising_edge(CLK) then
             -- DIVIDER INITIALIZATION
-            if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = '0') then
+            if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = 0) then
             -- nCalculate = 0 -> the divide button was pressed
             -- CurDigit = 0011 (3) -> we're on the first displayed hex digit
             -- MuxCntr = 0 -> we're at the very beginning of displaying digit #3
@@ -146,11 +146,11 @@ begin
                 BitCtr <= (others => '0');      -- inner loop (16 bit add/sub)
                 DivCycleCtr <= (others => '0'); -- division process outer loop
 
-                DigitBits(47 downto 32) <= (others => '0'); --Quotient Q
+                TempQuotient(47 downto 32) <= (others => '0'); --Quotient Q
 
                 -- shift MSB of dividend Q into the lowest bit of A (remainder)
                 Remainder(15 downto 0) <= Remainder(14 downto 0) & DigitBits(15);
-                DigitBits(15 downto 1) <= DigitBits(14 downto 0);
+                TempQuotient(15 downto 1) <= DigitBits(14 downto 0);
 
                 --always start process w/ subtraction bc remainder is all zeroes
                 --  (since shifted remainder MSB determines the operation type)
@@ -161,7 +161,7 @@ begin
                     -- perform 1 bit addition on LSB of Remainder (rotate thru)
                     -- signed bit is also calculated
                     -- sum = A ^ B ^ Cin
-                    Remainder <= (Remainder(16) xor (not AddFlag) xor Cout)
+                    Remainder <= (Remainder(16) xor (not currAdding) xor Cout)
                                   & (Remainder(0) xor DivisorBit xor Cin)
                                   & Remainder(15 downto 1);
                     Cin <= Cout;
@@ -174,9 +174,9 @@ begin
                 QuotientReady <= '1';
 
                 currAdding <= Remainder(16);
-                Cin = not(Remainder(16));
+                Cin <= not(Remainder(16));
                 Remainder(16 downto 0) <= Remainder(15 downto 0) & DigitBits(15);
-                DigitBits(15 downto 0) <= DigitBits(14 downto 0) & not(Remainder(16));
+                TempQuotient(15 downto 0) <= TempQuotient(14 downto 0) & not(Remainder(16));
                 end if;
             end if;
         end if;
@@ -184,7 +184,7 @@ begin
 
     -- adding = 0   -> divisor bit stays the same
     -- adding = 1   -> divisor bit inverted (for two's complement)
-    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor currAdding
+    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor currAdding;
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder: Cout = AB + Cin & (A ^ B)
@@ -343,7 +343,6 @@ begin
                     DigitBits <= DigitBits(3 downto 0) & DigitBits(47 downto 4);
         -- Everything above this point was originally in addsub16
         -- #####################################################################
-                when 
             end case;
         end if;
 
