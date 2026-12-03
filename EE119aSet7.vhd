@@ -84,7 +84,7 @@ architecture  Div16Architecture  of  Div16  is
     signal  DigitClkEn  :  std_logic;           -- enable for the digit clock
     signal  CalcInEn    :  std_logic;           -- near end of a muxed digit
                                                 --    (to enable calculations)
-    signal  CurDigit  :  std_logic_vector(3 downto 0); -- current mux digit
+    signal  CurDigit  :  std_logic_vector(3 downto 0) := "0011"; -- current mux digit
 
     --  signals to select shift register operation
     --     ShiftOp = 0  ==>  hold
