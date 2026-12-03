@@ -154,9 +154,9 @@ begin
 
                 --always start process w/ subtraction bc remainder is all zeroes
                 --  (since shifted remainder MSB determines the operation type)
-                currAdding = '0'; 
-                Cin    = '1';
-            elseif (DivCycleCtr /= 16) then
+                currAdding <= '0'; 
+                Cin    <= '1';
+            elsif (DivCycleCtr /= 16) then
                 if (BitCtr /= 16) then
                     -- perform 1 bit addition on LSB of Remainder (rotate thru)
                     -- signed bit is also calculated
@@ -164,7 +164,7 @@ begin
                     Remainder <= (Remainder(16) xor (not AddFlag) xor Cout)
                                   & (Remainder(0) xor DivisorBit xor Cin)
                                   & Remainder(15 downto 1);
-                    Cin = Cout;
+                    Cin <= Cout;
                     BitCtr <= BitCtr + 1;
             else
                 BitCtr <= (others => '0');
