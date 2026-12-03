@@ -123,7 +123,7 @@ begin
     begin
         if rising_edge(CLK) then
             -- DIVIDER INITIALIZATION
-            QuotientRead <= '0';
+            QuotientReady <= '0';
             if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = 0) then
             -- nCalculate = 0 -> the divide button was pressed
             -- CurDigit = 0011 (3) -> we're on the first displayed hex digit
@@ -142,7 +142,7 @@ begin
                 currAdding <= '0'; 
                 Cin    <= '1';
             elsif (DivCycleCtr /= 16) then
-                if (BitCtr /= 16) then
+                if (BitCtr /= 17) then
                     -- perform 1 bit addition on LSB of Remainder (rotate thru)
                     -- signed bit is also calculated
                     -- sum = A ^ B ^ Cin
