@@ -98,7 +98,7 @@ architecture  Div16Architecture  of  Div16  is
     constant  ShiftOpSHIFT  :  std_logic_vector(1 downto 0) := "11";
 
     --  12 stored hex digits (48 bits) in a shift register
-    signal  DigitBits  :  std_logic_vector(47 downto 0);
+    signal  DigitBits  :  std_logic_vector(47 downto 0) := (others => '0');
 
     --  *division* signals
     signal  CalcResultBit  :  std_logic;        -- quotient output
