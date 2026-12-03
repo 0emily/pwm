@@ -123,6 +123,7 @@ begin
     begin
         if rising_edge(CLK) then
             -- DIVIDER INITIALIZATION
+            QuotientRead <= '0';
             if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = 0) then
             -- nCalculate = 0 -> the divide button was pressed
             -- CurDigit = 0011 (3) -> we're on the first displayed hex digit
@@ -132,8 +133,8 @@ begin
                 DivCycleCtr <= (others => '0'); -- division process outer loop
 
                 -- shift MSB of dividend Q into the lowest bit of A (remainder)
-                Remainder(15 downto 0) <= (others => '0');
-                Remainder(1) <= DigitBits(15);
+                Remainder(15 downto 1) <= (others => '0');
+                Remainder(0) <= DigitBits(15);
                 TempQuotient(15 downto 1) <= DigitBits(14 downto 0);
 
                 --always start process w/ subtraction bc remainder is all zeroes
