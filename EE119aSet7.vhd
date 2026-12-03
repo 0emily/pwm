@@ -29,28 +29,6 @@ library  ieee;
 use  ieee.std_logic_1164.all;
 use  ieee.numeric_std.all;
 
-entity full_adder is
-    port (
-        a    : in  STD_LOGIC;
-        b    : in  STD_LOGIC;
-        cin  : in  STD_LOGIC;
-        sum  : out STD_LOGIC;
-        cout : out STD_LOGIC
-    );
-end full_adder;
-
-architecture dataflow of full_adder is
-begin
-    sum  <= a xor b xor cin;
-    cout <= (a and b) or (b and cin) or (a and cin);
-end dataflow;
-
-
--- libraries
-library  ieee;
-use  ieee.std_logic_1164.all;
-use  ieee.numeric_std.all;
-
 
 --
 --  Div16 entity declaration
