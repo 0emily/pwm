@@ -146,10 +146,9 @@ begin
                 BitCtr <= (others => '0');      -- inner loop (16 bit add/sub)
                 DivCycleCtr <= (others => '0'); -- division process outer loop
 
-                TempQuotient(47 downto 32) <= (others => '0'); --Quotient Q
-
                 -- shift MSB of dividend Q into the lowest bit of A (remainder)
-                Remainder(15 downto 0) <= Remainder(14 downto 0) & DigitBits(15);
+                Remainder(15 downto 0) <= (others => '0');
+                Remainder(1) <= DigitBits(15);
                 TempQuotient(15 downto 1) <= DigitBits(14 downto 0);
 
                 --always start process w/ subtraction bc remainder is all zeroes
@@ -184,7 +183,7 @@ begin
 
     -- adding = 0   -> divisor bit stays the same
     -- adding = 1   -> divisor bit inverted (for two's complement)
-    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor currAdding;
+    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor not(currAdding);
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder: Cout = AB + Cin & (A ^ B)
