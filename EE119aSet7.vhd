@@ -112,7 +112,6 @@ architecture  Div16Architecture  of  Div16  is
     signal  DigitBits  :  std_logic_vector(47 downto 0) := (others => '0');
 
     --  calculation signals
-    signal  CalcResultBit  :  std_logic;        -- quotient output
     signal  Cout           :  std_logic;        -- carry/borrow out
 
     -- new signals for division functionality
@@ -189,8 +188,6 @@ begin
                 BitCtr <= (others => '0');
                 DivCycleCtr <= DivCycleCtr + 1;
 
-                --Quotient = !Remainder MSB (or high automatically if DivbyZero)
-                CalcResultBit <= not(Remainder(16)) or DivByZero; 
                 QuotientReady <= '1';
 
                 currAdding <= Remainder(16);
@@ -350,7 +347,7 @@ begin
                 when ShiftOpHOLD => -- kept
                     DigitBits <= DigitBits;
                 when ShiftOpCALC => --modified
-                    DigitBits <= DigitBits(46 downto 32) & CalcResultBit &
+                    DigitBits <= DigitBits(46 downto 32) & Dividend(0) &
                                  DigitBits(31 downto 0);
                 when ShiftOpKEYIN => -- kept
                     DigitBits <= DigitBits(47 downto 16) &
