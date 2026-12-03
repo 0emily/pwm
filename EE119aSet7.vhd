@@ -210,9 +210,9 @@ begin
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder equation: Cout = AB + Cin & (A ^ B)
-    Cout <= (Remainder(0) and DivisorBit) or 
-            (Cin and (Remainder(0) xor DivisorBit));
-
+    Cout <= (Remainder(0) and DivisorBit) or
+        (Remainder(0) and Cin) or
+        (DivisorBit and Cin);
 
 
     -- Everything below this point was originally in addsub16
@@ -239,9 +239,9 @@ begin
             elsif ((DigitClkEn = '1') and (CurDigit = "0111") and (Divisor = '1')) then
                 -- reset HaveKey if on Divisor and at end of digit 7
                 HaveKey <=  '0';
-            --else
+            else
                 -- otherwise hold the value
-                --HaveKey <=  HaveKey;
+                HaveKey <=  HaveKey;
             end if;
 
         end if;
@@ -293,8 +293,8 @@ begin
                 end if;
 
             -- otherwise hold the current value
-           -- else
-                --CurDigit <= CurDigit;
+            else
+                CurDigit <= CurDigit;
 
             end if;
         end if;
@@ -347,8 +347,7 @@ begin
         if rising_edge(CLK) then
             case  ShiftOp  is
                 when ShiftOpHOLD => -- kept
-                    --DigitBits <= DigitBits;
-                    null;
+                    DigitBits <= DigitBits;
                 when ShiftOpCALC => --modified
                     DigitBits <= DigitBits(46 downto 32) & CalcResultBit &
                                  DigitBits(31 downto 0);
