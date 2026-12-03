@@ -19,17 +19,37 @@
 --     25 Nov 20  Glen George       Changed DecoderBit to DecoderBits.
 --     25 Nov 20  Glen George       Updated comments.
 --     18 Nov 26  Emily Wu          Added states for divider FSM
---     20 Nov 26  Emily Wu
---
+--     24 Nov 26  Emily Wu          New init; removed states; added signals
+--     28 Nov 26  Emily Wu          Revised init cond
+--     1  Dec 26  Emily Wu          Added 1bit full adder
 ----------------------------------------------------------------------------
-
-
 
 -- libraries
 library  ieee;
 use  ieee.std_logic_1164.all;
 use  ieee.numeric_std.all;
 
+entity full_adder is
+    port (
+        a    : in  STD_LOGIC;
+        b    : in  STD_LOGIC;
+        cin  : in  STD_LOGIC;
+        sum  : out STD_LOGIC;
+        cout : out STD_LOGIC
+    );
+end full_adder;
+
+architecture dataflow of full_adder is
+begin
+    sum  <= a xor b xor cin;
+    cout <= (a and b) or (b and cin) or (a and cin);
+end dataflow;
+
+
+-- libraries
+library  ieee;
+use  ieee.std_logic_1164.all;
+use  ieee.numeric_std.all;
 
 
 --
@@ -56,7 +76,6 @@ use  ieee.numeric_std.all;
 --     DecoderEn               - enable for the 4:12 digit decoder
 --     DecoderBits(3 downto 0) - digit to display (to 4:12 decoder)
 
-
 entity  Div16  is
 
     port (
@@ -64,21 +83,11 @@ entity  Div16  is
         nReset       :  in   std_logic;
         Keypad       :  in   std_logic_vector(3 downto 0);
         KeypadRdy    :  in   std_logic;
-        KeypadRow    :  in   std_logic_vector(3 downto 0);
-        KeypadCol    :  in   std_logic_vector(3 downto 0);
         Divisor      :  in   std_logic;
         nCalculate   :  in   std_logic;        
         HexDigit     :  out  std_logic_vector(3 downto 0);
         DecoderEn    :  out  std_logic;
-        DecoderBits  :  out  std_logic_vector(3 downto 0);
-        Digit        :  out  std_logic_vector(11 downto 0);
-        segmenta     :  out  std_logic;
-        segmentb     :  out  std_logic;
-        segmentc     :  out  std_logic;
-        segmentd     :  out  std_logic;
-        segmente     :  out  std_logic;
-        segmentf     :  out  std_logic;
-        segmentg     :  out  std_logic
+        DecoderBits  :  out  std_logic_vector(3 downto 0)
     );
 
 end  Div16;
@@ -88,19 +97,19 @@ end  Div16;
 --  Div16 architecture
 --
 
-architecture  demo  of  Div16  is
+architecture  Div16Architecture  of  Div16  is
     type states is (        --states the FSM can be in:
         idle,
-        init,       -- clear remainder, set carry, op <= (-)
-        run1,       -- shift remainder + dividend
-        run2,       -- remainder <= remainder +- divisor
-        run3,       -- shift C/!B into quotient, update op
-        fixrem,     -- remainder <= remainder + divisor
+        leftshift,
+        adding,
+        subbing,
+        setQ0,
+        setQ1,
+        decn, -- decrement n
+        adding2,
+        quotient,
         done        -- done active
-        );
-    -- division signals
-    signal carry        : std_logic;
-
+    );
 
     -- keypad signals
     signal  HaveKey     :  std_logic;           -- have a key from the keypad
@@ -128,48 +137,86 @@ architecture  demo  of  Div16  is
     --  12 stored hex digits (48 bits) in a shift register
     signal  DigitBits  :  std_logic_vector(47 downto 0);
 
-    --  adder/subtracter signals
-    signal  CalcResultBit  :  std_logic;        -- sum/difference output
-    signal  CalcCarryOut   :  std_logic;        -- carry/borrow out
+    --  *division* signals
+    signal  CalcResultBit  :  std_logic;        -- quotient output
+    signal  Cout           :  std_logic;        -- carry/borrow out
     signal  CarryFlag      :  std_logic;        -- stored carry flag
 
+    -- new signals!!! #########################################################
+    signal Cin             : std_logic;
+    signal BitCtr          : unsigned(4 downto 0); -- ranging from 0 - 15
+    signal DivCycleCtr     : unsigned(4 downto 0) := (others => '0');-- 0 - 15
+    signal Remainder       : std_logic_vector(16 downto 0); -- "A" is larger 
+                                                            -- bc of signed bit
+    signal TempQuotient    : std_logic_vector(15 downto 0); -- "Q"
+    signal DivisorBit      : std_logic;
+    -- flags
+    signal currAdding      : std_logic          -- adding (1); subtracting (0)
+    signal QuotientReady   : std_logic := '0';
 
 begin
 
-    -- one-bit adder/subtracter (operation determined by Divisor input)
-    -- adds/subtracts low bits of the operands (bits 0 and 16) generating
-    --    CalcResultBit and CalcCarryOut
-    CalcResultBit <= DigitBits(16) xor Divisor xor DigitBits(0) xor CarryFlag;
-    CalcCarryOut  <= (DigitBits(0) and CarryFlag) or
-                     ((DigitBits(16) xor Divisor) and DigitBits(0)) or
-                     ((DigitBits(16) xor Divisor) and CarryFlag);
-
-    -- carry flag needs to be stored for the next bit calculation
-    process(CLK)
+    div: process(CLK)
     begin
+        if rising_edge(CLK) then
+            -- DIVIDER INITIALIZATION
+            if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = '0') then
+            -- nCalculate = 0 -> the divide button was pressed
+            -- CurDigit = 0011 (3) -> we're on the first displayed hex digit
+            -- MuxCntr = 0 -> we're at the very beginning of displaying digit #3
+                -- init the loops
+                BitCtr <= (others => '0');      -- inner loop (16 bit add/sub)
+                DivCycleCtr <= (others => '0'); -- division process outer loop
 
-        if (rising_edge(CLK)) then
+                DigitBits(47 downto 32) = (others => '0'); --Quotient Q
 
-            -- initialize carry flag before each calculation starts (starts
-            --    when MuxCntr = 1111100000 - so "before" is when bit 5 is 0)
-            --    and initial value depends on whether adding or subtracting
-            --    (determined by Divisor switch input)
-            if (MuxCntr(5) = '0') then
-                CarryFlag <= Divisor;
+                -- shift MSB of dividend Q into the lowest bit of A (remainder)
+                Remainder(15 downto 0) <= Remainder(14 downto 0) & DigitBits(15);
+                DigitBits(15 downto 1) <= DigitBits(14 downto 0);
+
+                --always start process w/ subtraction bc remainder is all zeroes
+                --  (since shifted remainder MSB determines the operation type)
+                currAdding = '0'; 
+                Cin    = '1';
+            elseif (DivCycleCtr /= 16) then
+                if (BitCtr /= 16) then
+                    -- perform 1 bit addition on LSB of Remainder (rotate thru)
+                    -- signed bit is also calculated
+                    -- sum = A ^ B ^ Cin
+                    Remainder <= (Remainder(16) xor (not AddFlag) xor Cout)
+                                  & (Remainder(0) xor DivisorBit xor Cin)
+                                  & Remainder(15 downto 1);
+                    Cin = Cout;
+                    BitCtr <= BitCtr + 1;
+            else
+                BitCtr <= (others => '0');
+                DivCycleCtr <= DivCycleCtr + 1;
+
+                CalcResultBit <= not(Remainder(16)); --Quotient = !Remainder MSB
+                QuotientReady <= '1';
+
+                currAdding <= Remainder(16);
+                Cin = not(Remainder(16));
+                Remainder(16 downto 0) <= Remainder(15 downto 0) & DigitBits(15);
+                DigitBits(15 downto 0) <= DigitBits(14 downto 0) & not(Remainder(16));
+                end if;
             end if;
-
-            -- set carry flag to the carry out when calculating
-            if (ShiftOp = ShiftOpCALC) then
-                CarryFlag <= CalcCarryOut;
-            end if;
-
-            -- otherwise carry flag holds its value
         end if;
+    end process div;
 
-    end process;
+    -- adding = 0   -> divisor bit stays the same
+    -- adding = 1   -> divisor bit inverted (for two's complement)
+    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor currAdding
+    -- A = Remainder LSB
+    -- B = DivisorBit
+    -- Full adder: Cout = AB + Cin & (A ^ B)
+    Cout <= (Remainder(0) and DivisorBit) or 
+            (Cin and (Remainder(0) xor DivisorBit));
 
 
 
+    -- Everything below this point was originally in addsub16
+    -- #########################################################################
     -- edge (and key) detection on KeypadRdy
     process(CLK)
     begin
@@ -275,7 +322,7 @@ begin
     HexDigit  <=  DigitBits(3 downto 0);
 
 
-
+    -- ##### BELOW: from addsub16, but modified slightly #######################
     -- shift register commands
     --    set bit 0 if shifting for display or doing a calculation
     --    set bit 1 if shifting for display or inputting a key (MuxCntr = 3F6)
@@ -286,17 +333,15 @@ begin
                                      (std_match(MuxCntr, "-----1011-") and
                                       (((CurDigit = "0011") and (Divisor = '0')) or
                                        ((CurDigit = "0111") and (Divisor = '1')))))  else
-                 ShiftOpCALC   when ((CalcInEn = '1') and
-                                     (nCalculate = '0') and
-                                     (CurDigit = "0011"))  else
+                 ShiftOpCALC   when QuotientReady = '1'  else
                  ShiftOpHOLD;
 
 
 
     -- the shift register
-    --    bits 15-0    first operand
-    --    bits 31-16   second operand
-    --    bits 47-32   result
+    --    bits 15-0    first operand    - dividend
+    --    bits 31-16   second operand   - divisor
+    --    bits 47-32   result           - quotient
     -- operations
     --    ShiftHold:    DigitBits(47..0) = DigitBits(47..0)
     --    ShiftCalc:    DigitBits(47..0) = CalcResultBit | DigitBits(47..1)
@@ -309,19 +354,22 @@ begin
         -- shift on the rising edge
         if rising_edge(CLK) then
             case  ShiftOp  is
-                when ShiftOpHOLD =>
+                when ShiftOpHOLD => -- kept
                     DigitBits <= DigitBits;
-                when ShiftOpCALC =>
+                when ShiftOpCALC => -- CHANGE THIS!!!!!!!!!!!!!!!!!
                     DigitBits <= CalcResultBit & DigitBits(47 downto 1);
-                when ShiftOpKEYIN =>
+                when ShiftOpKEYIN => -- kept
                     DigitBits <= DigitBits(47 downto 16) &
                                  DigitBits(11 downto 0) & Keypad;
-                when ShiftOpSHIFT =>
+                when ShiftOpSHIFT => --kept
                     DigitBits <= DigitBits(3 downto 0) & DigitBits(47 downto 4);
+        -- Everything above this point was originally in addsub16
+        -- #####################################################################
+                when 
             end case;
         end if;
 
     end process;
 
 
-end  demo;
+end  Div16Architecture;
