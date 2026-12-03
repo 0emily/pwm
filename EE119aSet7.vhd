@@ -180,7 +180,7 @@ begin
                     Cin <= Cout;
                     -- set Remainder signed bit
                     if BitCtr = 15 then
-                        Remainder(16) <= Remainder(16) xor not(currAdding) xor Cout;
+                        Remainder(16) <= Remainder(16) xnor (currAdding) xor Cout;
                     end if;
                     BitCtr <= BitCtr + 1;
             -- end of each individual divide cycle -----------------------------
@@ -206,7 +206,7 @@ begin
 
     -- adding = 1   -> divisor bit stays the same
     -- adding = 0   -> divisor bit inverted (for two's complement)
-    DivisorBit <= DigitBits(to_integer(BitCtr) + 16) xor not(currAdding);
+    DivisorBit <= DigitBits(to_integer(BitCtr) + 16) xnor (currAdding);
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder equation: Cout = AB + Cin & (A ^ B)
@@ -284,7 +284,7 @@ begin
             -- create the appropriate count sequence
             if (DigitClkEn = '1') then
                 CurDigit(0) <= not CurDigit(0);
-                CurDigit(1) <= CurDigit(1) xor not CurDigit(0);
+                CurDigit(1) <= CurDigit(1) xnor CurDigit(0);
                 if (std_match(CurDigit, "0-00")) then
                     CurDigit(2) <= not CurDigit(2);
                 end if;
