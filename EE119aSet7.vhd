@@ -146,15 +146,11 @@ begin
                     -- perform 1 bit addition on LSB of Remainder (rotate thru)
                     -- signed bit is also calculated
                     -- sum = A ^ B ^ Cin
-                    Remainder <= (Remainder(16) xor (not AddFlag) xor Cout) when BitCtr = 1
-                         else Remainder(16)
-                         & (Remainder(0) xor DivisorBit xor Cin)
-                         & Remainder(15 downto 1);
-
-                    Remainder <= (Remainder(16) xor (not currAdding) xor Cout)
-                                  & (Remainder(0) xor DivisorBit xor Cin)
-                                  & Remainder(15 downto 1);
+                    Remainder(15 downto 0) <= Remainder(0) xor DivisorBit xor Cin & Remainder(15 downto 1);
                     Cin <= Cout;
+                    if BitCtr = 1 then
+                        Remainder(16) <= Remainder(16) xor not(currAdding) xor Cout;
+                    end if;
                     BitCtr <= BitCtr + 1;
             else
                 BitCtr <= (others => '0');
