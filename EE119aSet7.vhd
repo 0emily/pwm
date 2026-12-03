@@ -33,6 +33,14 @@ use  ieee.numeric_std.all;
 --
 --  Div16 entity declaration
 --
+--  The entity takes input from the keypad and displays it on the 7-segment
+--  LEDs.  When the calculate button is pressed, the quotient
+--  of the two input 16-bit values is computed.
+--  The divisor switch is used to toggle between inputting the dividend and the 
+--  divisor. The input values and quotient are displayed
+--  in hexadecimal.  For both input values only the last 4 hex digits
+--  (16-bits) are used.
+--
 --  Inputs:
 --     nCalculate              - calculate the quotient (active low)
 --     Divisor                 - input the divisor (not the dividend)
@@ -63,17 +71,17 @@ end  Div16;
 
 --
 --  Div16 architecture
---
+-- 
 
 architecture  Div16Architecture  of  Div16  is
 
     -- keypad signals
     signal  HaveKey     :  std_logic := '0';    -- have a key from the keypad
-    signal  KeypadRdyS  :  std_logic_vector(2 downto 0) := "000"; -- keypad ready synchronization
+    signal  KeypadRdyS  :  std_logic_vector(2 downto 0) := "000"; 
+                                                -- keypad ready synchronization
 
     -- LED multiplexing signals
-    signal  MuxCntr  :  unsigned(9 downto 0) := (others => '0');
-                                                -- multiplex counter (to
+    signal  MuxCntr  :  unsigned(9 downto 0) := ;   -- multiplex counter (to
                                                 --    divide 1 MHz to 1 KHz)
     signal  DigitClkEn  :  std_logic;           -- enable for the digit clock
     signal  CalcInEn    :  std_logic;           -- near end of a muxed digit
@@ -95,90 +103,86 @@ architecture  Div16Architecture  of  Div16  is
     signal  DigitBits  :  std_logic_vector(47 downto 0) := (others => '0');
 
     --  *division* signals
-    signal  CalcResultBit  :  std_logic := '0'; -- quotient bit to shift in
+    signal  CalcResultBit  :  std_logic;        -- quotient output
     signal  Cout           :  std_logic;        -- carry/borrow out
+    signal  CarryFlag      :  std_logic;        -- stored carry flag
 
-    signal Cin             : std_logic := '0';
-    signal BitCtr          : unsigned(4 downto 0) := (others => '0');
-
-    signal DivCycleCtr     : unsigned(4 downto 0) := to_unsigned(16, 5);
-    signal Remainder       : std_logic_vector(16 downto 0) := (others => '0');
-                                                    -- "A" is larger bc of sign bit
-    signal TempQuotient    : std_logic_vector(15 downto 0) := (others => '0');
-                                                    -- "Q" (holds rest of dividend)
+    -- new signals!!! #########################################################
+    signal Cin             : std_logic;
+    signal BitCtr          : unsigned(4 downto 0); -- ranging from 0 - 15
+    signal DivCycleCtr     : unsigned(4 downto 0) := (others => '0');-- 0 - 15
+    signal Remainder       : std_logic_vector(16 downto 0); -- "A" is larger 
+                                                            -- bc of signed bit
+    signal TempQuotient    : std_logic_vector(15 downto 0); -- "Q"
     signal DivisorBit      : std_logic;
     -- flags
-    signal currAdding      : std_logic := '0';   -- adding (1); subtracting (0)
-    signal QuotientReady   : std_logic := '0';   -- one-clock pulse
+    signal currAdding      : std_logic;          -- adding (1); subtracting (0)
+    signal QuotientReady   : std_logic := '0';
 
 begin
 
     div: process(CLK)
     begin
         if rising_edge(CLK) then
-
-            QuotientReady <= '0';
-
             -- DIVIDER INITIALIZATION
+            QuotientReady <= '0';
             if (nCalculate = '0' and CurDigit = "0011" and MuxCntr = 0) then
             -- nCalculate = 0 -> the divide button was pressed
             -- CurDigit = 0011 (3) -> we're on the first displayed hex digit
             -- MuxCntr = 0 -> we're at the very beginning of displaying digit #3
-                BitCtr      <= (others => '0');  -- inner loop (16 bit add/sub)
-                DivCycleCtr <= (others => '0');  -- division process outer loop
+                -- init the loops
+                BitCtr <= (others => '0');      -- inner loop (16 bit add/sub)
+                DivCycleCtr <= (others => '0'); -- division process outer loop
 
                 -- shift MSB of dividend Q into the lowest bit of A (remainder)
-
-                Remainder(16 downto 1) <= (others => '0');
-                Remainder(0)           <= DigitBits(15);
+                Remainder(15 downto 1) <= (others => '0');
+                Remainder(0) <= DigitBits(15);
                 TempQuotient(15 downto 1) <= DigitBits(14 downto 0);
-                TempQuotient(0)           <= '0';
 
-                -- always start with subtraction bc remainder is all zeroes
-                currAdding <= '0';
-                Cin        <= '1';
+                --always start process w/ subtraction bc remainder is all zeroes
+                --  (since shifted remainder MSB determines the operation type)
+                currAdding <= '0'; 
+                Cin    <= '1';
 
-            elsif (DivCycleCtr /= 16) then
-
-                if (BitCtr /= 16) then
-                    -- one serial add/subtract step on the LSB of Remainder
-                    -- (rotate through); sum = A ^ B ^ Cin
-                    if (BitCtr = 15) then
-                        Remainder(16) <= Remainder(16) xor (not currAdding) xor Cout;
-                    end if;
-                    Remainder(15)          <= Remainder(0) xor DivisorBit xor Cin;
-                    Remainder(14 downto 0) <= Remainder(15 downto 1);
-                    Cin    <= Cout;
-                    BitCtr <= BitCtr + 1;
-
+                if (DigitBits(31 downto 16) = x"0000") then
+                    DivByZero <= '1';
                 else
-                    -- end of one divide cycle: record quotient bit and
-                    -- shift A,Q left one bit
-                    BitCtr      <= (others => '0');
-                    DivCycleCtr <= DivCycleCtr + 1;
-
-                    CalcResultBit <= not(Remainder(16)); -- quotient = !sign
-                    QuotientReady <= '1';                -- one-clock pulse
-
-                    currAdding <= Remainder(16);         -- negative -> add next
-                    Cin        <= not(Remainder(16));    -- (+1 only if subtracting)
-
-
-                    Remainder     <= Remainder(15 downto 0) & TempQuotient(15);
-                    TempQuotient  <= TempQuotient(14 downto 0) & not(Remainder(16));
+                    DivByZero <= '0';
                 end if;
+            elsif (DivCycleCtr /= 16) then
+                if (BitCtr /= 16) then
+                    -- perform 1 bit addition on LSB of Remainder (rotate thru)
+                    -- signed bit is also calculated
+                    -- sum = A ^ B ^ Cin
+                    Remainder(15 downto 0) <= (Remainder(0) xor DivisorBit xor Cin) & Remainder(15 downto 1);
+                    Cin <= Cout;
+                    if BitCtr = 15 then
+                        Remainder(16) <= Remainder(16) xor not(currAdding) xor Cout;
+                    end if;
+                    BitCtr <= BitCtr + 1;
+            else
+                BitCtr <= (others => '0');
+                DivCycleCtr <= DivCycleCtr + 1;
 
+                CalcResultBit <= not(Remainder(16)) or DivByZero; --Quotient = !Remainder MSB
+                QuotientReady <= '1';
+
+                currAdding <= Remainder(16);
+                Cin <= not(Remainder(16));
+                Remainder(16 downto 0) <= Remainder(15 downto 0) & TempQuotient(15);
+                TempQuotient(15 downto 0) <= TempQuotient(14 downto 0) & (not(Remainder(16)) or DivByZero);
+                end if;
             end if;
         end if;
     end process div;
 
-    -- adding = 0   -> divisor bit inverted (subtract, two's complement)
-    -- adding = 1   -> divisor bit stays the same
+    -- adding = 0   -> divisor bit stays the same
+    -- adding = 1   -> divisor bit inverted (for two's complement)
     DivisorBit <= DigitBits(to_integer(BitCtr) + 16) xor not(currAdding);
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder: Cout = AB + Cin & (A ^ B)
-    Cout <= (Remainder(0) and DivisorBit) or
+    Cout <= (Remainder(0) and DivisorBit) or 
             (Cin and (Remainder(0) xor DivisorBit));
 
 
@@ -283,6 +287,8 @@ begin
 
     -- ##### BELOW: from addsub16, but modified slightly #######################
     -- shift register commands
+    --    set bit 0 if shifting for display or doing a calculation
+    --    set bit 1 if shifting for display or inputting a key (MuxCntr = 3F6)
     ShiftOp  <=  ShiftOpSHIFT  when (DigitClkEn = '1')  else
                  ShiftOpKEYIN  when ((CalcInEn = '1') and
                                      (nCalculate = '1') and
@@ -301,8 +307,7 @@ begin
     --    bits 47-32   result           - quotient
     -- operations
     --    ShiftHold:    DigitBits(47..0) = DigitBits(47..0)
-    --    ShiftCalc:    quotient field shifts left, new quotient bit enters
-    --                  at bit 32 (MSB first; dividend/divisor untouched)
+    --    ShiftCalc:    DigitBits(47..0) = CalcResultBit | DigitBits(47..1)
     --    ShiftKeyIn:   DigitBits(47..0) = DigitBits(47..16) |
     --                                     DigitBits(11..0) | Keypad(3..0)
     --    ShiftDisplay: DigitBits(47..0) = DigitBits(3..0) | DigitBits(47..4)
@@ -312,20 +317,18 @@ begin
         -- shift on the rising edge
         if rising_edge(CLK) then
             case  ShiftOp  is
-                when ShiftOpHOLD =>
+                when ShiftOpHOLD => -- kept
                     DigitBits <= DigitBits;
-                when ShiftOpCALC =>
-                    DigitBits <= DigitBits(46 downto 32) & CalcResultBit &
+                when ShiftOpCALC => -- CHANGE THIS!!!!!!!!!!!!!!!!!
+                    DigitBits <= DigitBits(46 downto 32)& CalcResultBit &
                                  DigitBits(31 downto 0);
-                when ShiftOpKEYIN =>
+                when ShiftOpKEYIN => -- kept
                     DigitBits <= DigitBits(47 downto 16) &
                                  DigitBits(11 downto 0) & Keypad;
-                when ShiftOpSHIFT =>
+                when ShiftOpSHIFT => --kept
                     DigitBits <= DigitBits(3 downto 0) & DigitBits(47 downto 4);
-                -- ShiftOp is a std_logic_vector, so the case needs an
-                --      "others" branch (some tools reject it without one)
-                when others =>
-                    DigitBits <= DigitBits;
+        -- Everything above this point was originally in addsub16
+        -- #####################################################################
             end case;
         end if;
 
