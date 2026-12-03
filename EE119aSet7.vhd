@@ -41,8 +41,6 @@ use  ieee.numeric_std.all;
 --  (16-bits) are used.
 --
 --  Inputs:
---     nReset                  - active low reset signal (for testing only)
---                               tied high in hardware
 --     nCalculate              - calculate the quotient (active low)
 --     Divisor                 - input the divisor (not the dividend)
 --     KeypadRdy               - there is a key available
@@ -75,18 +73,6 @@ end  Div16;
 --
 
 architecture  Div16Architecture  of  Div16  is
-    type states is (        --states the FSM can be in:
-        idle,
-        leftshift,
-        adding,
-        subbing,
-        setQ0,
-        setQ1,
-        decn, -- decrement n
-        adding2,
-        quotient,
-        done        -- done active
-    );
 
     -- keypad signals
     signal  HaveKey     :  std_logic;           -- have a key from the keypad
