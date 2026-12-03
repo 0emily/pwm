@@ -155,8 +155,6 @@ begin
                 -- left-shift MSB of dividend Q into the LSB of the remainder
                 Remainder(16 downto 1) <= (others => '0');
                 Remainder(0) <= DigitBits(15);
-                -- we don't care about the new LSB of Q (it will be replaced)
-                Dividend(15 downto 1) <= DigitBits(14 downto 0); 
 
                 --always begin process w/ subtracting bc Remainder MSB is 0
                 --  the remainder MSB determines the operation type:
@@ -193,10 +191,8 @@ begin
                 currAdding <= Remainder(16);
                 Cin <= not(Remainder(16));
 
-                Remainder(16 downto 0)   <= Remainder(15 downto 0) 
-                                            & Dividend(15);
-                Dividend(15 downto 0)<= Dividend(14 downto 0) 
-                                            & (not(Remainder(16)) or DivByZero);
+                Remainder(16 downto 0) <= Remainder(15 downto 0) &
+                DigitBits(to_integer(to_unsigned(14, 4) - DivCycleCtr(3 downto 0)));
                 end if;
             end if;
         end if;
@@ -347,8 +343,8 @@ begin
                 when ShiftOpHOLD => -- kept
                     DigitBits <= DigitBits;
                 when ShiftOpCALC => --modified
-                    DigitBits <= DigitBits(46 downto 32) & Dividend(0) &
-                                 DigitBits(31 downto 0);
+                    DigitBits <= DigitBits(46 downto 32) & ((not currAdding) or DivByZero) &
+                                     DigitBits(31 downto 0);
                 when ShiftOpKEYIN => -- kept
                     DigitBits <= DigitBits(47 downto 16) &
                                  DigitBits(11 downto 0) & Keypad;
