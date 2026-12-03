@@ -310,7 +310,8 @@ begin
                 when ShiftOpHOLD => -- kept
                     DigitBits <= DigitBits;
                 when ShiftOpCALC => -- CHANGE THIS!!!!!!!!!!!!!!!!!
-                    DigitBits <= CalcResultBit & DigitBits(47 downto 1);
+                    DigitBits <= DigitBits(46 downto 32)& CalcResultBit &
+                                 DigitBits(31 downto 0);
                 when ShiftOpKEYIN => -- kept
                     DigitBits <= DigitBits(47 downto 16) &
                                  DigitBits(11 downto 0) & Keypad;
