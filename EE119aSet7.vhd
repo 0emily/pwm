@@ -81,7 +81,7 @@ architecture  Div16Architecture  of  Div16  is
                                                 -- keypad ready synchronization
 
     -- LED multiplexing signals
-    signal  MuxCntr  :  unsigned(9 downto 0) := ;   -- multiplex counter (to
+    signal  MuxCntr  :  unsigned(9 downto 0) := (others => '0');   -- multiplex counter (to
                                                 --    divide 1 MHz to 1 KHz)
     signal  DigitClkEn  :  std_logic;           -- enable for the digit clock
     signal  CalcInEn    :  std_logic;           -- near end of a muxed digit
@@ -118,7 +118,8 @@ architecture  Div16Architecture  of  Div16  is
     -- flags
     signal currAdding      : std_logic;          -- adding (1); subtracting (0)
     signal QuotientReady   : std_logic := '0';
-
+     signal DivByZero       : std_logic := '0';   -- divisor is 0000 (latched
+                                                 --    when a divide starts)
 begin
 
     div: process(CLK)
