@@ -129,7 +129,7 @@ architecture  Div16Architecture  of  Div16  is
     signal TempQuotient    : std_logic_vector(15 downto 0); -- "Q"
     signal DivisorBit      : std_logic;
     -- flags
-    signal currAdding      : std_logic          -- adding (1); subtracting (0)
+    signal currAdding      : std_logic;          -- adding (1); subtracting (0)
     signal QuotientReady   : std_logic := '0';
 
 begin
@@ -146,7 +146,7 @@ begin
                 BitCtr <= (others => '0');      -- inner loop (16 bit add/sub)
                 DivCycleCtr <= (others => '0'); -- division process outer loop
 
-                DigitBits(47 downto 32) = (others => '0'); --Quotient Q
+                DigitBits(47 downto 32) <= (others => '0'); --Quotient Q
 
                 -- shift MSB of dividend Q into the lowest bit of A (remainder)
                 Remainder(15 downto 0) <= Remainder(14 downto 0) & DigitBits(15);
