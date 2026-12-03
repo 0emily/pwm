@@ -142,10 +142,15 @@ begin
                 currAdding <= '0'; 
                 Cin    <= '1';
             elsif (DivCycleCtr /= 16) then
-                if (BitCtr /= 17) then
+                if (BitCtr /= 16) then
                     -- perform 1 bit addition on LSB of Remainder (rotate thru)
                     -- signed bit is also calculated
                     -- sum = A ^ B ^ Cin
+                    Remainder <= (Remainder(16) xor (not AddFlag) xor Cout) when BitCtr = 1
+                         else Remainder(16)
+                         & (Remainder(0) xor DivisorBit xor Cin)
+                         & Remainder(15 downto 1);
+
                     Remainder <= (Remainder(16) xor (not currAdding) xor Cout)
                                   & (Remainder(0) xor DivisorBit xor Cin)
                                   & Remainder(15 downto 1);
@@ -169,7 +174,7 @@ begin
 
     -- adding = 0   -> divisor bit stays the same
     -- adding = 1   -> divisor bit inverted (for two's complement)
-    DivisorBit <= DigitBits(to_integer(DivCycleCtr) + 16) xor not(currAdding);
+    DivisorBit <= DigitBits(to_integer(BitCtr) + 16) xor not(currAdding);
     -- A = Remainder LSB
     -- B = DivisorBit
     -- Full adder: Cout = AB + Cin & (A ^ B)
