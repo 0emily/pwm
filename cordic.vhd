@@ -141,7 +141,7 @@ for i in iterations:
     -- z_i computation
     if -di == 1 then do addition:
         z(i+1) = z(i) + a(i)
-    if di == -1 then do subtraction:
+    if -di == -1 then do subtraction:
         z(i+1) = z(i) - a(i)
 
 if f==00001 or 00010 then -- cos, cosh
