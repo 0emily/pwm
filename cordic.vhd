@@ -3,6 +3,7 @@
 --  CORDIC Calculator for EE 119a
 --
 --  This file contains a design for a 16-bit fixed point Q1.14 CORDIC calculator
+--  It synthesizes in a Xilinx Spartan III XC3S1200EFGG3204C. 
 --  The design is fully parallel and takes non-negative values, which is a 16-
 --  bit binary format that has 1 sign bit and 14 fractional bits after the
 --  binary point.
@@ -17,13 +18,21 @@
 -- | 00110                       | sinh(x)   |  -1 | Rotation  |
 -- | 01100                       | y/x       |  0  | Vectoring |
 -- +-----------------------------+-----------+-----+-----------+
-
---  EXTRA CREDIT ATTEMPTED:
+--
+--  Rotation mode  : d = +1 if z >= 0, else -1   (forces z to 0)
+--  Vectoring mode : d = -1 if y >= 0, else +1   (force y to 0)
+--  This system of equations was used, where i is the iteration number:
+--     x(i+1) = x(i) - m * d(i) * (y(i) >> i)
+--     y(i+1) = y(i) +     d(i) * (x(i) >> i)
+--     z(i+1) = z(i) -     d(i) * a(i)
 --  
 -- 
 --  Revision History:
---     04 Dec 26  Emily Wu          Updated comments, set up cordic entity
---     10 Dec 26  Emily Wu          Wrote LUT arrays and pseudocode
+--     04 Dec 26  Emily Wu          Updated header, set up cordic entity
+--     06 Dec 26  Emily Wu          Wrote pseudocode
+--     09 Dec 26  Emily Wu          Modified "d" direction signal logic
+--     10 Dec 26  Emily Wu          set up LUT arrays for angles & add/sub func
+--     11 Dec 26  Emily Wu          Converted remaining pseudocode to VHDL
 ----------------------------------------------------------------------------
 
 -- libraries
@@ -37,12 +46,7 @@ use  ieee.numeric_std.all;
 --
 --  The entity takes two 16-bit calculation values and a 5 bit function 
 --  selection value as input. Based on the function selection, a calculation 
---  LEDs.  When the calculate button is pressed, the quotient
---  of the two input 16-bit values is computed.
---  The divisor switch is used to toggle between inputting the dividend and the 
---  divisor. The input values and quotient are displayed
---  in hexadecimal.  For both input values only the last 4 hex digits
---  (16-bits) are used.
+--  is performed.
 --
 --  Inputs:
 --     x              - primary input used for cos, sin, cosh, and sinh
@@ -69,157 +73,145 @@ end  CORDIC;
 -- CORDIC architecture
 -- 
 
-
 architecture  cordicArchitecture  of  CORDIC  is
-    -- signals and constants
+    -- signals, constants, and LUTs
+    signal  x_input : signed(15 downto 0);            -- copy of x input
+    signal  y_input : signed(15 downto 0);            -- copy of y input
+    signal  f_input : std_logic_vector(4 downto 0);   -- copy of function input
+    signal  x_en    : signed(15 downto 0);       -- all 1s unless linear (m = 0)
+
+    signal circ   : std_logic;             -- high when circular   (m =  1)
+    signal hyp    : std_logic;             -- high wehn hyperbolic (m = -1)
+    signal vec    : std_logic;             -- high = vectoring, low = rotation
+
+    constant ITERATIONS : integer := 16;   -- number of total iterations
+    -- array containing xyz values throughout all iterations
+    type iterInputs  is array (0 to ITERATIONS) of signed(15 downto 0);
+    signal x_arr    : iterInputs;      -- x, y, z at the input of each iteration
+    signal y_arr    : iterInputs;      -- index 0 = starting values
+    signal z_arr    : iterInputs;
+    ----------------------------------------------------------------------------
+    -- LUTs for the fixed amount to shift by in each iteration
+    type iterTable is array (1 to ITERATIONS) of integer range 0 to 14;
+    -- shift amount (i) used by each iteration
+    -- CIRCULAR and LINEAR:
+    constant CL_ITERATIONS : iterTable :=
+        (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14);
+    -- HYPERBOLIC: iterations 4 and 13 are repeated to ensure convergence
+    -- iteration 0 is skipped because it has an undefined value (arctanh(1))
+    constant H_ITERATIONS  : iterTable :=
+        (1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 13, 14);
+    ----------------------------------------------------------------------------
+    -- LUT arrays with angles, one for each of the coordinate systems
+    type angleTable is array (0 to 14) of integer range 0 to 16384;
+    -- round(arctan(2^-i) * 2^14)
+    -- multipled by 2^14 and rounding converts to Q1.14 format
+    constant CIRC_ANGLES : angleTable :=
+        (12868, 7596, 4014, 2037, 1023, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1);
+    -- round(2^-i * 2^14)
+    constant LIN_ANGLES : angleTable :=
+        (16384, 8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1);
+    -- round(arctanh(2^-i) * 2^14). 0 is a placeholder (unused)
+    constant HYP_ANGLES : angleTable :=
+        (0, 9000, 4185, 2059, 1025, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1);
+    ----------------------------------------------------------------------------
+    -- Corrective K factor. Every iteration contributes a factor of:
+    --    circular   : sqrt(1 + 2^-i)
+    --    linear     : 1
+    --    hyperbolic : sqrt(1 - 2^-i)
+    -- Thus, we can set the initial value of x to 1/K to correct the result.
+    constant K_CIRC : signed(15 downto 0) := to_signed(9949, 16);  --1/K = 0.607
+    constant K_HYP  : signed(15 downto 0) := to_signed(19784, 16); --1/K = 1.21
+    ----------------------------------------------------------------------------
+    -- add/sub function (when the sub signal is high, subtraction is performed)
+    -- Full adder equations: 
+    -- Sum = A ^ B ^ C
+    -- Cout = AB + Cin & (A ^ B)
+    function addsub(A, B: signed; sub: std_logic) return signed is 
+        variable sum    : signed(A'range); -- sum
+        variable C      : std_logic;       -- carry
+        variable B_inv  : std_logic;       -- b may be inverted if subbing
+    begin
+        C := sub;                       -- carry high when subbing
+        for i in 0 to 15 loop           -- will be "unrolled" when synthesized
+            B_inv   := sub xor B(i);    -- invert B when subbing
+            sum(i)  := A(i) xor B_inv xor C;
+            C       := (A(i) and B_inv) or (C and (A(i) xor B_inv));
+        end loop;
+        return sum;
+    end function addsub;
+    ----------------------------------------------------------------------------
 begin
+    circ    <= f_input(0); -- circular funcs (sin, cos)     when LSB is high
+    hyp     <= f_input(1); -- hyperbolic funcs (cosh, sinh) when bit 1 is high
+    vec     <= f_input(3); -- vectoring mode (y/x)          when bit 3 is high
+    -- x_en is a mask of all 1s when either bit0 or bit1 are high
+    -- x_en is a mask of all 0s when both bit0 and bit1 are low (linear mode)
+    -- x never updates in linear mode since m=0
+    x_en <= (others => (f_input(0) or f_input(1)));
+
+    -- set initial values of (x, y, z) based on the function
+    x_arr(0) <= K_CIRC when circ = '1' else
+                K_HYP  when hyp  = '1' else
+                x_input;
+    y_arr(0) <= y_input when vec = '1' else -- y/x
+                (others => '0');
+    z_arr(0) <= x_input         when (circ or hyp) = '1' else
+                (others => '0') when vec = '1'           else -- y/x
+                y_input; -- x*y
+
+    iteration: for i in 1 to ITERATIONS generate -------------------------------
+        signal x_shift : signed(15 downto 0);        -- x >> i
+        signal y_shift : signed(15 downto 0);        -- y >> i
+        signal angle   : signed(15 downto 0);        -- a(i) for this iteration
+        signal d       : std_logic;   --direction to proceed in (adding/subbing) 
+                                      --1 means d=-1, 0 means d=1
+    begin
+        -- Assign directional const
+        --  Vectoring mode: d = -1 if y >= 0, else +1 (check y[MSB]==0 for d=-1)
+        --  Rotation mode : d = +1 if z >= 0, else -1 (check z[MSB]==1 for d=-1)
+        d <= (vec      and not(y_arr(i-1)(15))) or 
+             (not(vec) and z_arr(i-1)(15));
+
+        -- Assign shifts: shifts are fixed so it's just wires
+        -- hyperbolic utilizes 2 different shifts (repeating 4 and 13) compared
+        --      to circular and linear (CL)
+        x_shift <= shift_right(x_arr(i-1), H_ITERATIONS(i))  when hyp = '1' else
+                   shift_right(x_arr(i-1), CL_ITERATIONS(i));
+        y_shift <= shift_right(y_arr(i-1), H_ITERATIONS(i))  when hyp = '1' else
+                   shift_right(y_arr(i-1), CL_ITERATIONS(i));
+
+        -- Assign angle
+        angle <= to_signed(CIRC_ANGLES(CL_ITERATIONS(i)), 16) when circ = '1' else
+                 to_signed(HYP_ANGLES(H_ITERATIONS(i)), 16)   when hyp  = '1' else
+                 to_signed(LIN_ANGLES(CL_ITERATIONS(i)), 16);
+
+        -- Assign (x, y, z) for all iterations
+        -- x(i+1) = x(i) - m * d(i) * (y(i) >> i)
+        x_arr(i) <= addsub(x_arr(i-1), y_shift and x_en, d xnor hyp);
+        -- y(i+1) = y(i) +     d(i) * (x(i) >> i)
+        y_arr(i) <= addsub(y_arr(i-1), x_shift, d);
+        -- z(i+1) = z(i) -     d(i) * a(i)
+        z_arr(i) <= addsub(z_arr(i-1), angle, not d);
+    end generate; --------------------------------------------------------------
+
     process(CLK)
     begin
         if rising_edge(CLK) then
+            x_input <= signed(x);
+            y_input <= signed(y);
+            f_input <= f;
 
-            
+            -- assign the RESULT associated w/ this function
+            if f_input(3) = '1' then                        -- y/x
+                r <= std_logic_vector(z_arr(ITERATIONS));
+            elsif f_input(2) = '1' then                     -- sin, x*y, sinh
+                r <= std_logic_vector(y_arr(ITERATIONS));
+            else                                            -- cos, cosh:
+                r <= std_logic_vector(x_arr(ITERATIONS));
+            end if;
+
         end if;
     end process;
 
-PSEUDOCODE
-inputs: f (5 bits), x, y, clk
-output: y
-
-signals and constants: 
-m indicates the coordinate system that is needed for the operation selected (f)
-a is angle change (given by three arrays, for each coord system; will use as a LUT
-constant K_CIRCULAR   : signed(...) := ...;
-constant K_LINEAR     : signed(...) := ...;
-constant K_HYPERBOLIC : signed(...) := ...;
-
-mode = rotation -- (stays this way for most of the operations)
-z = 0
-range of iterations = [0 to 15] -- (stays this way if circular or linear)
-if f0 = 1 (circular): -- cos and sin
-    m = 1
-    -- we want [K, 0, theta] to map to [cos(theta), sin(theta), 0]
-    z = x
-    y = 0
-    x = K_CIRCULAR
-if f(2 downto 0) = 100 (linear): -- x*y or y/x
-    m = 0
-    if f(3) = 1: -- y/x
-        mode = vectoring
-    else: -- x*y
-        z = y 
-        y = 0
-if f(1) = 1 (hyperbolic): -- cosh and sinh
-    m = -1
-    z = x
-    x = K_HYPERBOLIC
-    y = 0
-    range of iterations = 1 to 16, but repeat 4 and repeat 13 (if hyperbolic)
-if 
-
-for i in iterations:
-    if mode = rotation:
-    d(i+1) = +1 if z(i) >= 0
-    d(i+1) = -1 if z(i) <0
-    if mode = vectoring:
-    d(i+1) = -1 if y(i) >= 0
-    d(i+1) = +1 if y(i) < 0
-
-    with m select
-        a_i(i) <= CIRCULAR_ANGLES(i)   when 1,
-                  LINEAR_ANGLES(i)     when 0,
-                  HYPERBOLIC_ANGLES(i) when -1;
-    -- x_i computation
-    if(-m * d(i)) == 1 then do addition:
-        x(i+1) = x(i) + shift_by_i(y(i))
-    if(-m * d_i) == -1 then do subtraction:
-        x(i+1) = x(i) - shift_by_i(y(i))
-    -- y_i computation
-    if d(i) == 1 then do addition:
-        y(i+1) = y(i) + shift_by_i(x(i))
-    if d(i) == -1 then do subtraction:
-        y(i+1) = y(i) - shift_by_i(x(i))
-    -- z_i computation
-    if -di == 1 then do addition:
-        z(i+1) = z(i) + a(i)
-    if -di == -1 then do subtraction:
-        z(i+1) = z(i) - a(i)
-
-if f==00001 or 00010 then -- cos, cosh
-    r = x
-elsif f==00101 or 00100 or 00110 then -- sin, x*y, sinh
-    r = y
-elsif f==01100 then --y/x
-    r = z
-
--- Full adder equation: Cout = AB + Cin & (A ^ B)
-
-
-library ieee;
-use ieee.std_logic_1164.all;
-use ieee.numeric_std.all;
-
--- LUTs (every entry is a signed 16-bit integer)
-type angleTable is array (0 to 15) of signed(15 downto 0);
-
--- circular (m=1): a_i = arctan(d_i) where d_i = 2^-i
-constant CIRC_ANGLES : angleTable := (
-    -- all values are arctan(d_i) * 2^14 (rounded), to convert to Q1.14 format
-    0 => to_signed(12868, 16), -- i = 0
-    1 => to_signed(7596, 16),
-    2 => to_signed(4014, 16),
-    3 => to_signed(2037, 16),
-    4 => to_signed(1023, 16),
-    5 => to_signed(512, 16),   
-    6 => to_signed(256, 16),
-    7 => to_signed(128, 16),
-    8 => to_signed(64, 16),
-    9 => to_signed(32, 16),
-    10 => to_signed(16, 16),
-    11 => to_signed(8, 16),
-    12 => to_signed(4, 16),
-    13 => to_signed(2, 16),
-    14 => to_signed(1, 16),
-    15 => to_signed(0, 16)
-);
-
--- linear (m=0): a_i = d_i
-constant LIN_ANGLES : angleTable := (
-    -- all values are (d_i) * 2^14 (rounded), to convert to Q1.14 format
-    0 => to_signed(16384, 16),  -- 1.0 (does not fit signed Q1.14)
-    1 => to_signed(8192, 16),
-    2 => to_signed(4096, 16),
-    3 => to_signed(2048, 16),
-    4 => to_signed(1024, 16),
-    5 => to_signed(512, 16),
-    6 => to_signed(256, 16),
-    7 => to_signed(128, 16),
-    8 => to_signed(64, 16),
-    9 => to_signed(32, 16),
-    10 => to_signed(16, 16),
-    11 => to_signed(8, 16),
-    12 => to_signed(4, 16),
-    13 => to_signed(2, 16),
-    14 => to_signed(1, 16),
-    15 => to_signed(0, 16)
-);
-
--- hyperbolic (m=-1): a_i = arctanh(d_i)
-constant HYP_ANGLES : angleTable := (
-    -- all values are arctanh(d_i) * 2^14 (rounded), to convert to Q1.14 format
-    0 => to_signed(0, 16), -- arctanh(d_0) is invalid so this is a placeholder
-    1 => to_signed(8995, 16),
-    2 => to_signed(4224, 16),
-    3 => to_signed(2078, 16),
-    4 => to_signed(1033, 16),
-    5 => to_signed(515, 16),
-    6 => to_signed(256, 16),
-    7 => to_signed(128, 16),
-    8 => to_signed(64, 16),
-    9 => to_signed(32, 16),
-    10 => to_signed(16, 16),
-    11 => to_signed(8, 16),
-    12 => to_signed(4, 16),
-    13 => to_signed(2, 16),
-    14 => to_signed(1, 16),
-    15 => to_signed(0, 16)
-);
+end cordicArchitecture;
